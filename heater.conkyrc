@@ -1,0 +1,33 @@
+conky.config = {
+    alignment = 'top_right',
+    gap_x = 30,
+    gap_y = 50,
+    minimum_width = 170,
+    maximum_width = 220,
+    own_window = true,
+    own_window_type = 'normal',
+    own_window_transparent = false,
+    own_window_argb_visual = true,
+    own_window_argb_value = 215,
+    own_window_colour = '#1e1e2e',
+    own_window_hints = 'undecorated,below,sticky,skip_taskbar,skip_pager',
+    double_buffer = true,
+    update_interval = 2.0,
+    use_xft = true,
+    font = 'DejaVu Sans:size=9',
+    default_color = '#cdd6f4',
+    color1 = '#89b4fa',
+    color2 = '#fab387',
+    color3 = '#a6e3a1',
+    draw_borders = false,
+    border_width = 1,
+}
+
+conky.text = [[
+${color1}${font DejaVu Sans:bold:size=10}DAYETTE HEATER${font}${color #45475a}${hr 1}
+${alignc}${font DejaVu Sans:bold:size=28}${color2}${head /run/user/1000/heater/ambient 1}°F${font}
+${color}Target: ${alignr}${color1}${head /run/user/1000/heater/target 1}°F
+${color}State:  ${alignr}${head /run/user/1000/heater/state 1}
+${color}Power:  ${alignr}${head /run/user/1000/heater/power 1}
+${color}Mode:   ${alignr}${head /run/user/1000/heater/mode 1}
+]]
