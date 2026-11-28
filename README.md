@@ -1,16 +1,16 @@
 # Dayette Heater Precision Thermostat Daemon
 
-A lightweight Python daemon for local LAN control of the **DAYETTE PTC Ceramic Space Heater (Model SH002)** using Tuya Local protocol. It replaces the heater's flawed factory thermostat with a precise, software-driven $1^\circ\text{F}$ hysteresis state machine.
+A lightweight Python daemon for local LAN control of the **DAYETTE PTC Ceramic Space Heater (Model SH002)** using Tuya Local protocol. It replaces the heater's flawed factory thermostat with a precise, software-driven 1°F hysteresis state machine.
 
 ---
 
 ## The Problem
 
-The Dayette SH002 space heater features a built-in "ECO" thermostat mode, but its factory firmware implements a hardcoded **$4^\circ\text{F}$ ($2^\circ\text{C}$) deadband**:
+The Dayette SH002 space heater features a built-in "ECO" thermostat mode, but its factory firmware implements a hardcoded **4°F (2°C) deadband**:
 
-1. You set the desired temperature (e.g. $78^\circ\text{F}$).
-2. The heater runs until the internal sensor reaches $78^\circ\text{F}$, cuts power to the PTC heating element, and runs the fan for 30 seconds to cool down.
-3. **The bug/flaw:** The factory firmware will **not** re-engage the heating element until the ambient temperature drops a full **$4^\circ\text{F}$** below the setpoint (down to $74^\circ\text{F}$).
+1. You set the desired temperature (e.g. 78°F).
+2. The heater runs until the internal sensor reaches 78°F, cuts power to the PTC heating element, and runs the fan for 30 seconds to cool down.
+3. **The bug/flaw:** The factory firmware will **not** re-engage the heating element until the ambient temperature drops a full **4°F** below the setpoint (down to 74°F).
 4. If you try to reselect Eco mode while the temperature is only 1–2 degrees below your target, the heater's firmware treats it as still inside the shutoff deadband, rejects the command after ~5 seconds, and drops back into Fan mode.
 
 In practice, a room has to become uncomfortably cold before the heater wakes back up, making Eco mode nearly unusable.
@@ -26,16 +26,16 @@ This daemon runs locally on your home network (e.g. on a Linux server, Raspberry
 1. **Natural Interaction:** You turn on the heater and set your desired temperature in Eco mode using either the physical buttons on the heater or the OEM mobile app ("Smart Home Life" by SHLSW).
 2. **Settling Window:** The daemon detects Eco mode and waits 60 seconds from your last adjustment to let your target setpoint stabilize.
 3. **State Machine Takeover:**
-   - **Heating:** If $\text{ambient} < \text{target}$, the daemon engages heat mode (`low` 750W or `high` 1500W).
-   - **Resting:** When $\text{ambient} \ge \text{target}$, the daemon switches the unit to `fan`, allowing the ceramic PTC heating element to rest.
-   - **Precision Re-trigger:** The instant the room drops **$1^\circ\text{F}$** below your target ($\text{ambient} \le \text{target} - 1^\circ\text{F}$), the daemon commands the heating element back on.
+   - **Heating:** If `ambient < target`, the daemon engages heat mode (`low` 750W or `high` 1500W).
+   - **Resting:** When `ambient >= target`, the daemon switches the unit to `fan`, allowing the ceramic PTC heating element to rest.
+   - **Precision Re-trigger:** The instant the room drops **1°F** below your target (`ambient <= target - 1°F`), the daemon commands the heating element back on.
 4. **Manual Override:** Turning the heater off or manually selecting High heat automatically disengages the custom thermostat and returns the daemon to idle.
 
 ### Key Architectural Features
 
 - **Non-Persistent Sockets:** Tuya microcontrollers only support **one** local TCP connection at a time. The daemon opens, queries, and cleanly closes the socket on each poll, ensuring your mobile app is never locked out.
 - **Dynamic DHCP Discovery:** If your router reassigns the heater's local IP address, the daemon detects connection loss and broadcasts a local UDP scan to find the device's new IP automatically.
-- **Zero Command Spam:** Commands are issued strictly on state transitions (heat $\leftrightarrow$ rest). Periodic polls are 100% read-only queries, eliminating redundant Wi-Fi traffic and beeps.
+- **Zero Command Spam:** Commands are issued strictly on state transitions (heat <-> rest). Periodic polls are 100% read-only queries, eliminating redundant Wi-Fi traffic and beeps.
 
 ---
 
@@ -49,7 +49,7 @@ The Dayette SH002 exposes the following Tuya data points (v3.4 protocol):
 | **4** | Mode | String | `'low'` (750W), `'high'` (1500W), `'eco'`, `'fan'` |
 | **7** | Oscillation | Boolean | `true` / `false` |
 | **8** | Child Lock | Boolean | `true` / `false` |
-| **14** | Target Temp | Integer | $41^\circ\text{F} - 95^\circ\text{F}$ ($5^\circ\text{C} - 35^\circ\text{C}$) |
+| **14** | Target Temp | Integer | 41°F - 95°F (5°C - 35°C) |
 | **15** | Ambient Temp | Integer | Current temperature measured by internal probe |
 | **19** | Countdown Timer | String | `'cancel'`, etc. |
 | **21** | Timer Remaining | Integer | Remaining minutes |
