@@ -110,6 +110,8 @@ def main():
     logger.info(f"Config: heat_mode={heat_mode}, drop_delta={drop_delta}°F, settle_time={settle_time}s, poll={poll_interval}s")
     logger.info(f"Exposing runtime resources at {RUNTIME_DIR}")
 
+    RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+
     d = tinytuya.Device(dev_id, ip, local_key, version=version)
     d.set_socketPersistent(False)
     d.set_socketTimeout(5)
