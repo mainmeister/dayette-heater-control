@@ -166,6 +166,26 @@ To run automatically in the background on Linux:
    journalctl --user -u dayette-heater.service -f
    ```
 
+### 4. Desktop UI & Conky Widget
+
+As soon as the service starts, it creates `/run/user/<uid>/heater/` in RAM and populates the runtime files on the very first status poll.
+
+A ready-to-run Conky desktop widget configuration is included (`heater.conkyrc`). It renders a sleek, semi-transparent status box with a large ambient temperature display:
+
+```bash
+conky -c heater.conkyrc &
+```
+
+You can also read or monitor the files directly from any shell script or desktop panel plugin:
+
+```bash
+# Instant read in any script:
+echo "Room temp: $(cat /run/user/1000/heater/ambient)°F"
+
+# Event-driven wait using inotify (fires only when temperature changes):
+inotifywait -q -e close_write /run/user/1000/heater/ambient
+```
+
 ---
 
 ## License
