@@ -1,0 +1,16 @@
+[Unit]
+Description=Dayette Space Heater Precision Thermostat Daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/wiki/projects/dayette-heater
+ExecStart=%h/wiki/projects/dayette-heater/.venv/bin/python3 %h/wiki/projects/dayette-heater/heater_daemon.py
+Restart=always
+RestartSec=10s
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

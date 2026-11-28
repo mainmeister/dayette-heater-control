@@ -1,0 +1,155 @@
+# Dayette Heater Precision Thermostat Daemon
+
+A lightweight Python daemon for local LAN control of the **DAYETTE PTC Ceramic Space Heater (Model SH002)** using Tuya Local protocol. It replaces the heater's flawed factory thermostat with a precise, software-driven $1^\circ\text{F}$ hysteresis state machine.
+
+---
+
+## The Problem
+
+The Dayette SH002 space heater features a built-in "ECO" thermostat mode, but its factory firmware implements a hardcoded **$4^\circ\text{F}$ ($2^\circ\text{C}$) deadband**:
+
+1. You set the desired temperature (e.g. $78^\circ\text{F}$).
+2. The heater runs until the internal sensor reaches $78^\circ\text{F}$, cuts power to the PTC heating element, and runs the fan for 30 seconds to cool down.
+3. **The bug/flaw:** The factory firmware will **not** re-engage the heating element until the ambient temperature drops a full **$4^\circ\text{F}$** below the setpoint (down to $74^\circ\text{F}$).
+4. If you try to reselect Eco mode while the temperature is only 1–2 degrees below your target, the heater's firmware treats it as still inside the shutoff deadband, rejects the command after ~5 seconds, and drops back into Fan mode.
+
+In practice, a room has to become uncomfortably cold before the heater wakes back up, making Eco mode nearly unusable.
+
+---
+
+## The Solution
+
+This daemon runs locally on your home network (e.g. on a Linux server, Raspberry Pi, or local PC) and communicates directly with the heater over Wi-Fi via `tinytuya`. It operates completely locally with **zero cloud dependencies** during operation.
+
+### How It Works
+
+1. **Natural Interaction:** You turn on the heater and set your desired temperature in Eco mode using either the physical buttons on the heater or the OEM mobile app ("Smart Home Life" by SHLSW).
+2. **Settling Window:** The daemon detects Eco mode and waits 60 seconds from your last adjustment to let your target setpoint stabilize.
+3. **State Machine Takeover:**
+   - **Heating:** If $\text{ambient} < \text{target}$, the daemon engages heat mode (`low` 750W or `high` 1500W).
+   - **Resting:** When $\text{ambient} \ge \text{target}$, the daemon switches the unit to `fan`, allowing the ceramic PTC heating element to rest.
+   - **Precision Re-trigger:** The instant the room drops **$1^\circ\text{F}$** below your target ($\text{ambient} \le \text{target} - 1^\circ\text{F}$), the daemon commands the heating element back on.
+4. **Manual Override:** Turning the heater off or manually selecting High heat automatically disengages the custom thermostat and returns the daemon to idle.
+
+### Key Architectural Features
+
+- **Non-Persistent Sockets:** Tuya microcontrollers only support **one** local TCP connection at a time. The daemon opens, queries, and cleanly closes the socket on each poll, ensuring your mobile app is never locked out.
+- **Dynamic DHCP Discovery:** If your router reassigns the heater's local IP address, the daemon detects connection loss and broadcasts a local UDP scan to find the device's new IP automatically.
+- **Zero Command Spam:** Commands are issued strictly on state transitions (heat $\leftrightarrow$ rest). Periodic polls are 100% read-only queries, eliminating redundant Wi-Fi traffic and beeps.
+
+---
+
+## Hardware Data Points (DPS)
+
+The Dayette SH002 exposes the following Tuya data points (v3.4 protocol):
+
+| DPS | Function | Type | Values |
+| :--- | :--- | :--- | :--- |
+| **1** | Power | Boolean | `true` (On) / `false` (Standby) |
+| **4** | Mode | String | `'low'` (750W), `'high'` (1500W), `'eco'`, `'fan'` |
+| **7** | Oscillation | Boolean | `true` / `false` |
+| **8** | Child Lock | Boolean | `true` / `false` |
+| **14** | Target Temp | Integer | $41^\circ\text{F} - 95^\circ\text{F}$ ($5^\circ\text{C} - 35^\circ\text{C}$) |
+| **15** | Ambient Temp | Integer | Current temperature measured by internal probe |
+| **19** | Countdown Timer | String | `'cancel'`, etc. |
+| **21** | Timer Remaining | Integer | Remaining minutes |
+| **102** | Display / Screen | Boolean | `true` (LED on) / `false` (LED off) |
+| **103** | Auto-Off Limit | Integer | Default 1440 min (24 hours) |
+
+---
+
+## Extracting the Device Credentials (`local_key`)
+
+To communicate with the heater locally, you need its **Device ID** and 16-character **Local Key**.
+
+Because the OEM app (**Smart Home Life** by SHLSW, package `znkit.miffy.saas.siwei`) is a white-label Tuya app, standard Tuya Developer Portal linking QR codes may fail. However, the local key can easily be extracted directly from Android logcat:
+
+1. Enable **Developer Options** and **USB Debugging** on your Android phone.
+2. Connect your phone to your computer via USB.
+3. Open the "Smart Home Life" app and view your heater's screen.
+4. Run:
+   ```bash
+   adb logcat -d | grep -i "localkey"
+   ```
+   You will find a line containing:
+   ```text
+   localkey: xxxxxxxxxxxxxxxx, devId: eb8944219995b262cd69wy
+   ```
+5. Save this 16-character key and device ID for `config.json`.
+
+---
+
+## Installation & Setup
+
+### 1. Prerequisites
+- Python 3.10+
+- `tinytuya`
+
+Clone the repository and set up a virtual environment:
+
+```bash
+git clone https://github.com/mainmeister/dayette-heater-control.git
+cd dayette-heater-control
+
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+### 2. Configuration
+Copy the example configuration:
+
+```bash
+cp config.example.json config.json
+```
+
+Edit `config.json` with your device details:
+
+```json
+{
+  "device_id": "eb8944219995b262cd69wy",
+  "ip": "192.168.1.100",
+  "local_key": "YOUR_16_CHAR_KEY",
+  "version": 3.4,
+  "poll_interval_sec": 15,
+  "drop_delta_f": 1,
+  "heat_mode": "low",
+  "settle_time_sec": 60,
+  "verbose_logging": true
+}
+```
+
+- `drop_delta_f`: Degrees Fahrenheit below setpoint that triggers heating (default: `1`).
+- `heat_mode`: Heat level to use when thermostat fires: `"low"` (750W, quiet) or `"high"` (1500W, fast).
+- `settle_time_sec`: Time in seconds to wait for temperature adjustment to stabilize before taking over (default: `60`).
+- `verbose_logging`: `true` logs every 15-second heartbeat; `false` logs only state transitions.
+
+### 3. Running as a Systemd Service
+
+To run automatically in the background on Linux:
+
+1. Copy the service unit file to your user systemd directory:
+   ```bash
+   mkdir -p ~/.config/systemd/user
+   cp dayette-heater.service ~/.config/systemd/user/
+   ```
+
+2. Adjust the paths in `~/.config/systemd/user/dayette-heater.service` if your repository is in a different location.
+
+3. Enable and start the service:
+   ```bash
+   systemctl --user daemon-reload
+   systemctl --user enable dayette-heater.service
+   systemctl --user start dayette-heater.service
+   ```
+
+4. Follow live logs:
+   ```bash
+   journalctl --user -u dayette-heater.service -f
+   ```
+
+---
+
+## License
+
+MIT License. See [LICENSE](LICENSE) for details.

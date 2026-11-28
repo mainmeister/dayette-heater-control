@@ -1,0 +1,11 @@
+{
+  "device_id": "YOUR_DEVICE_ID_HERE",
+  "ip": "192.168.1.100",
+  "local_key": "YOUR_16_CHAR_LOCAL_KEY",
+  "version": 3.4,
+  "poll_interval_sec": 15,
+  "drop_delta_f": 1,
+  "heat_mode": "low",
+  "settle_time_sec": 60,
+  "verbose_logging": true
+}
