@@ -76,6 +76,39 @@ The Dayette SH002 exposes the following Tuya data points (v3.4 protocol):
 
 ---
 
+## Hardware Architecture & Internal Chipset
+
+For technical readers and reverse engineers, the Dayette SH002 internal architecture is built on the standard Tuya appliance reference design:
+
+### 1. Main SoC & Wireless Controller
+* **Module:** Tuya **CBU** or **CB3S** Wi-Fi & BLE module (MAC vendor prefix `38:a5:c9` - Tuya Smart Inc.).
+* **Chipset:** **Beken BK7231N** (32-bit RISC MCU @ 120 MHz, 2MB Flash, 256KB RAM).
+* **Protocol:** Tuya LAN Protocol v3.4 over local TCP port 6668.
+* **Firmware Note:** Because the module uses the BK7231N chipset, it is technically compatible with [OpenBeken](https://github.com/openshwprojects/OpenBK7231T_App) open-source firmware. However, this local daemon achieves full cloud-free LAN control without needing to disassemble the glued housing or solder to UART pads.
+
+### 2. User Interface & Display Board (Top Panel)
+* **Display Driver:** **Titan Micro TM1650** (or AIP1650) I2C LED driver IC. Multiplexes the 2-digit 7-segment temperature display and auxiliary status LEDs (Power, Mode, Oscillation, Child Lock).
+* **Capacitive Touch Controller:** **TC309** (or Tontek TTP229 / Holtek BS814A) capacitive touch IC communicating via I2C to detect button presses under the top panel.
+* **Buzzer:** Piezoelectric buzzer driven by an S8050 NPN transistor for keypress confirmation.
+
+### 3. Power Supply & Logic Rails
+* **AC-DC Primary Stage:** Offline converter (e.g. Viper12A, LNK304, or HLK-20M12) converting 120V AC down to an intermediate **12V DC** rail for relay coils and the fan blower.
+* **DC-DC Step-Down:** Synchronous buck converter (e.g. Fitipower FR9885) or linear LDO stepping 12V down to **3.3V DC** for the BK7231N SoC, capacitive touch IC, and display driver.
+
+### 4. Power Switching & Heating Elements
+* **Relay Driver:** **ULN2001D** or **ULN2003A** Darlington transistor array with built-in inductive kickback suppression diodes.
+* **Relays:** Dual 12VDC power relays (10A/16A rating, Songle/HF32FA series):
+  * **Relay 1:** Low heat primary PTC ceramic element (750W).
+  * **Relay 2:** High heat secondary PTC ceramic element (750W, totaling 1500W).
+* **Motors:** Shaded-pole AC motor for cross-flow blower fan, plus a 4W synchronous motor driving the 90° mechanical oscillation gearbox.
+
+### 5. Sensors & Safety Interlocks
+* **Ambient Temperature Probe:** **NTC 3950 thermistor** (10kΩ/100kΩ) mounted near the rear air intake grill and connected to the SoC's internal ADC.
+* **Tip-Over Protection:** Mechanical ball-tilt switch that trips if the unit tilts past ~30°.
+* **Overheat Cutoffs:** Auto-resetting bimetal thermal switch (65°C–75°C) and a non-resettable thermal fuse (115°C–121°C) in series with the AC line.
+
+---
+
 ## Extracting the Device Credentials (`local_key`)
 
 To communicate with the heater locally, you need its **Device ID** and 16-character **Local Key**.
