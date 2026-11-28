@@ -36,6 +36,24 @@ This daemon runs locally on your home network (e.g. on a Linux server, Raspberry
 - **Non-Persistent Sockets:** Tuya microcontrollers only support **one** local TCP connection at a time. The daemon opens, queries, and cleanly closes the socket on each poll, ensuring your mobile app is never locked out.
 - **Dynamic DHCP Discovery:** If your router reassigns the heater's local IP address, the daemon detects connection loss and broadcasts a local UDP scan to find the device's new IP automatically.
 - **Zero Command Spam:** Commands are issued strictly on state transitions (heat <-> rest). Periodic polls are 100% read-only queries, eliminating redundant Wi-Fi traffic and beeps.
+- **Runtime IPC & Desktop Integration:** Atomically publishes live state to `/run/user/<uid>/heater/` (RAM-disk `tmpfs`) on every change. Any desktop widget (Conky, Polybar, LXQt, shell script) can query or monitor via `inotify` with zero disk wear and zero network overhead.
+
+---
+
+## Shared Runtime Endpoints (`/run/user/<uid>/heater/`)
+
+The daemon continuously exposes live metrics in the user runtime directory (`tmpfs` in RAM):
+
+| File | Example Value | Description |
+| :--- | :--- | :--- |
+| `ambient` | `77` | Current room temperature (°F) |
+| `target` | `78` | Active target temperature (°F) |
+| `state` | `HEATING` / `RESTING` / `IDLE` / `SETTLING` | Current state machine phase |
+| `power` | `ON` / `OFF` | Device power state |
+| `mode` | `low` / `high` / `fan` / `eco` | Active hardware mode |
+| `status.json` | `{"ambient": 77, ...}` | Full JSON snapshot with epoch timestamp |
+
+Files are written atomically and only touched when the value actually changes, enabling efficient `inotify` event-driven subscriptions without polling.
 
 ---
 

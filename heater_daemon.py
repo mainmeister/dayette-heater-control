@@ -9,6 +9,8 @@ Emulates a tight 1°F thermostat:
    - When ambient >= target, commands 'fan' to let the ceramic element rest.
    - When ambient <= target - drop_delta, commands heat mode again.
 4. If the user turns the heater off or manually overrides mode, the daemon disengages.
+5. Exports live status to /run/user/<uid>/heater/ (ambient, target, state, power, mode, status.json)
+   atomically on every status change for inotify consumers, Conky, and desktop widgets.
 """
 
 import json
@@ -21,6 +23,7 @@ from pathlib import Path
 import tinytuya
 
 CONFIG_PATH = Path(__file__).parent / "config.json"
+RUNTIME_DIR = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "heater"
 
 logging.basicConfig(
     level=logging.INFO,
@@ -56,6 +59,41 @@ def find_device_ip(dev_id):
         logger.warning(f"Scan failed: {e}")
     return None
 
+def export_state_file(filename: str, content: str, cache: dict):
+    """Atomically write file only if content has changed, preserving inotify events."""
+    if cache.get(filename) == content:
+        return
+    cache[filename] = content
+    try:
+        RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+        target_path = RUNTIME_DIR / filename
+        tmp_path = RUNTIME_DIR / f".{filename}.tmp"
+        with open(tmp_path, "w") as f:
+            f.write(content.strip() + "\n")
+        tmp_path.replace(target_path)
+    except Exception as e:
+        logger.debug(f"Failed to write runtime state file {filename}: {e}")
+
+def export_all_state(power, current_mode, target, ambient, thermostat_active, thermostat_state, locked_target, cache):
+    effective_target = locked_target if thermostat_active and locked_target is not None else target
+    export_state_file("ambient", str(ambient) if ambient is not None else "", cache)
+    export_state_file("target", str(effective_target) if effective_target is not None else "", cache)
+    export_state_file("power", "ON" if power else "OFF", cache)
+    export_state_file("mode", str(current_mode), cache)
+    export_state_file("state", str(thermostat_state), cache)
+
+    json_data = json.dumps({
+        "ambient": ambient,
+        "target": effective_target,
+        "power": power,
+        "mode": current_mode,
+        "thermostat_active": thermostat_active,
+        "thermostat_state": thermostat_state,
+        "locked_target": locked_target,
+        "updated_at": int(time.time())
+    }, indent=2)
+    export_state_file("status.json", json_data, cache)
+
 def main():
     config = load_config()
     dev_id = config["device_id"]
@@ -70,6 +108,7 @@ def main():
 
     logger.info(f"Starting Dayette Precision Thermostat Daemon for {dev_id} at {ip}")
     logger.info(f"Config: heat_mode={heat_mode}, drop_delta={drop_delta}°F, settle_time={settle_time}s, poll={poll_interval}s")
+    logger.info(f"Exposing runtime resources at {RUNTIME_DIR}")
 
     d = tinytuya.Device(dev_id, ip, local_key, version=version)
     d.set_socketPersistent(False)
@@ -77,6 +116,7 @@ def main():
 
     consecutive_failures = 0
     last_logged_summary = None
+    state_file_cache = {}
 
     # Thermostat state machine
     thermostat_active = False
@@ -127,6 +167,7 @@ def main():
                 target_settle_start = None
                 thermostat_state = "IDLE"
                 daemon_last_commanded_mode = None
+                export_all_state(power, current_mode, raw_target, ambient_temp, thermostat_active, thermostat_state, user_target, state_file_cache)
                 time.sleep(poll_interval)
                 continue
 
@@ -161,7 +202,6 @@ def main():
             # 3. Active Thermostat State Machine
             if thermostat_active and user_target is not None and ambient_temp is not None:
                 if thermostat_state in ("SETTLING", "IDLE"):
-                    # Initial decision upon takeover
                     if ambient_temp < user_target:
                         logger.info(f"[HEAT ON] Ambient ({ambient_temp}°F) < Target ({user_target}°F). Switching to '{heat_mode}'.")
                         d.set_value("4", heat_mode)
@@ -193,6 +233,9 @@ def main():
                         d.set_value("4", heat_mode)
                         daemon_last_commanded_mode = heat_mode
                         thermostat_state = "HEATING"
+
+            # Export updated state files on every poll / state change
+            export_all_state(power, current_mode, raw_target, ambient_temp, thermostat_active, thermostat_state, user_target, state_file_cache)
 
         except Exception as e:
             logger.error(f"Error during poll loop: {e}", exc_info=False)
