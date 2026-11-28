@@ -92,7 +92,7 @@ def main():
             if not status or "dps" not in status:
                 consecutive_failures += 1
                 logger.warning(f"Failed to read status (attempt {consecutive_failures})")
-                if consecutive_failures >= 3:
+                if consecutive_failures % 20 == 3:
                     new_ip = find_device_ip(dev_id)
                     if new_ip and new_ip != ip:
                         ip = new_ip
