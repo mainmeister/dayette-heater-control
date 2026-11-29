@@ -167,7 +167,7 @@ Edit `config.json` with your device details:
   "heat_mode": "low",
   "settle_time_sec": 60,
   "verbose_logging": true,
-  "persistent_socket": true,
+  "persistent_socket": false,
   "max_backoff_sec": 120
 }
 ```
