@@ -126,6 +126,7 @@ def main():
     consecutive_failures = 0
     last_logged_summary = None
     state_file_cache = {}
+    cached_dps = {}
 
     # Thermostat state machine
     thermostat_active = False
@@ -165,12 +166,12 @@ def main():
                 continue
 
             consecutive_failures = 0
-            dps = status["dps"]
+            cached_dps.update(status["dps"])
 
-            power = dps.get("1", False)
-            current_mode = dps.get("4", "unknown")
-            raw_target = dps.get("14")
-            ambient_temp = dps.get("15")
+            power = cached_dps.get("1", False)
+            current_mode = cached_dps.get("4", "unknown")
+            raw_target = cached_dps.get("14")
+            ambient_temp = cached_dps.get("15")
 
             state_info = (
                 f"Power={power}, Mode={current_mode}, Target={raw_target}°F, Ambient={ambient_temp}°F "
