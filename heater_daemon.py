@@ -200,10 +200,15 @@ def main():
 
             # 1. Detect User Selecting Eco Mode & Setting Target
             if current_mode == "eco":
-                if raw_target != last_seen_target:
+                if raw_target != last_seen_target or thermostat_active:
                     last_seen_target = raw_target
                     target_settle_start = time.time()
                     thermostat_active = False
+                    thermostat_state = "SETTLING"
+                    logger.info(f"Eco mode detected with Target={raw_target}°F. Waiting {settle_time}s for target to stabilize...")
+                elif target_settle_start is None and not thermostat_active:
+                    last_seen_target = raw_target
+                    target_settle_start = time.time()
                     thermostat_state = "SETTLING"
                     logger.info(f"Eco mode detected with Target={raw_target}°F. Waiting {settle_time}s for target to stabilize...")
                 elif target_settle_start is not None and not thermostat_active:
@@ -249,6 +254,13 @@ def main():
                         d.set_value("4", "fan")
                         daemon_last_commanded_mode = "fan"
                         thermostat_state = "RESTING"
+                    elif current_mode != heat_mode:
+                        logger.info(
+                            f"[ENFORCE HEAT] State is HEATING but device mode is '{current_mode}'. "
+                            f"Re-commanding '{heat_mode}'."
+                        )
+                        d.set_value("4", heat_mode)
+                        daemon_last_commanded_mode = heat_mode
 
                 elif thermostat_state == "RESTING":
                     threshold = user_target - drop_delta
@@ -260,6 +272,13 @@ def main():
                         d.set_value("4", heat_mode)
                         daemon_last_commanded_mode = heat_mode
                         thermostat_state = "HEATING"
+                    elif current_mode not in ("fan", "eco"):
+                        logger.info(
+                            f"[ENFORCE REST] State is RESTING but device mode is '{current_mode}'. "
+                            f"Re-commanding 'fan'."
+                        )
+                        d.set_value("4", "fan")
+                        daemon_last_commanded_mode = "fan"
 
             # Export updated state files on every poll / state change
             export_all_state(power, current_mode, raw_target, ambient_temp, thermostat_active, thermostat_state, user_target, state_file_cache)
