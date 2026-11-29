@@ -11,6 +11,7 @@ Emulates a tight 1°F thermostat:
 4. If the user turns the heater off or manually overrides mode, the daemon disengages.
 5. Exports live status to /run/user/<uid>/heater/ (ambient, target, state, power, mode, status.json)
    atomically on every status change for inotify consumers, Conky, and desktop widgets.
+6. Uses persistent sockets and exponential backoff to protect the embedded Tuya lwIP network stack.
 """
 
 import json
@@ -105,15 +106,21 @@ def main():
     heat_mode = config.get("heat_mode", "low")
     settle_time = config.get("settle_time_sec", 60)
     verbose = config.get("verbose_logging", True)
+    persistent_socket = config.get("persistent_socket", True)
+    max_backoff = config.get("max_backoff_sec", 120)
 
     logger.info(f"Starting Dayette Precision Thermostat Daemon for {dev_id} at {ip}")
-    logger.info(f"Config: heat_mode={heat_mode}, drop_delta={drop_delta}°F, settle_time={settle_time}s, poll={poll_interval}s")
+    logger.info(
+        f"Config: heat_mode={heat_mode}, drop_delta={drop_delta}°F, settle_time={settle_time}s, "
+        f"poll={poll_interval}s, persistent_socket={persistent_socket}, max_backoff={max_backoff}s"
+    )
     logger.info(f"Exposing runtime resources at {RUNTIME_DIR}")
 
     RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
 
     d = tinytuya.Device(dev_id, ip, local_key, version=version)
-    d.set_socketPersistent(False)
+    d.set_socketPersistent(persistent_socket)
+    d.set_socketNODELAY(True)
     d.set_socketTimeout(5)
 
     consecutive_failures = 0
@@ -133,14 +140,28 @@ def main():
             status = d.status()
             if not status or "dps" not in status:
                 consecutive_failures += 1
-                logger.warning(f"Failed to read status (attempt {consecutive_failures})")
-                if consecutive_failures % 20 == 3:
+                try:
+                    d.close()
+                except Exception:
+                    pass
+
+                backoff_time = min(poll_interval * (2 ** (consecutive_failures - 1)), max_backoff)
+                logger.warning(
+                    f"Failed to read status (attempt {consecutive_failures}), "
+                    f"backing off {backoff_time}s to allow socket recovery..."
+                )
+
+                if consecutive_failures % 10 == 3:
                     new_ip = find_device_ip(dev_id)
                     if new_ip and new_ip != ip:
                         ip = new_ip
                         d.address = ip
                         consecutive_failures = 0
-                time.sleep(poll_interval)
+
+                for _ in range(backoff_time):
+                    if not running:
+                        break
+                    time.sleep(1)
                 continue
 
             consecutive_failures = 0
@@ -170,7 +191,10 @@ def main():
                 thermostat_state = "IDLE"
                 daemon_last_commanded_mode = None
                 export_all_state(power, current_mode, raw_target, ambient_temp, thermostat_active, thermostat_state, user_target, state_file_cache)
-                time.sleep(poll_interval)
+                for _ in range(poll_interval):
+                    if not running:
+                        break
+                    time.sleep(1)
                 continue
 
             # 1. Detect User Selecting Eco Mode & Setting Target
@@ -242,6 +266,16 @@ def main():
         except Exception as e:
             logger.error(f"Error during poll loop: {e}", exc_info=False)
             consecutive_failures += 1
+            try:
+                d.close()
+            except Exception:
+                pass
+            backoff_time = min(poll_interval * (2 ** max(0, consecutive_failures - 1)), max_backoff)
+            for _ in range(backoff_time):
+                if not running:
+                    break
+                time.sleep(1)
+            continue
 
         for _ in range(poll_interval):
             if not running:

@@ -7,5 +7,7 @@
   "drop_delta_f": 1,
   "heat_mode": "low",
   "settle_time_sec": 60,
-  "verbose_logging": true
+  "verbose_logging": true,
+  "persistent_socket": true,
+  "max_backoff_sec": 120
 }

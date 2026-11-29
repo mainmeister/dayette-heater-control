@@ -166,7 +166,9 @@ Edit `config.json` with your device details:
   "drop_delta_f": 1,
   "heat_mode": "low",
   "settle_time_sec": 60,
-  "verbose_logging": true
+  "verbose_logging": true,
+  "persistent_socket": true,
+  "max_backoff_sec": 120
 }
 ```
 
@@ -174,6 +176,8 @@ Edit `config.json` with your device details:
 - `heat_mode`: Heat level to use when thermostat fires: `"low"` (750W, quiet) or `"high"` (1500W, fast).
 - `settle_time_sec`: Time in seconds to wait for temperature adjustment to stabilize before taking over (default: `60`).
 - `verbose_logging`: `true` logs every 15-second heartbeat; `false` logs only state transitions.
+- `persistent_socket`: `true` keeps an open TCP socket with TCP_NODELAY, eliminating thousands of connect/disconnect cycles that exhaust the embedded Tuya lwIP stack.
+- `max_backoff_sec`: Maximum seconds to wait during exponential backoff when a connection drop occurs (allows the microcontroller to reap stale sessions).
 
 ### 3. Running as a Systemd Service
 
