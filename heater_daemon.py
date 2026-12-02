@@ -20,6 +20,7 @@ import os
 import signal
 import sys
 import time
+import urllib.request
 from pathlib import Path
 import tinytuya
 
@@ -95,6 +96,74 @@ def export_all_state(power, current_mode, target, ambient, thermostat_active, th
     }, indent=2)
     export_state_file("status.json", json_data, cache)
 
+def trigger_hue_watchdog(config, last_reboot_time):
+    """
+    Attempts to power-cycle the heater via a Philips Hue Smart Plug.
+    Returns the timestamp of the reboot if executed, or last_reboot_time if skipped/failed.
+    """
+    watchdog_cfg = config.get("hue_watchdog", {})
+    if not watchdog_cfg.get("enabled", False):
+        return last_reboot_time
+
+    cooldown = watchdog_cfg.get("cooldown_seconds", 600)
+    now = time.time()
+    if now - last_reboot_time < cooldown:
+        logger.debug("[HUE WATCHDOG] In cooldown period, skipping power-cycle attempt.")
+        return last_reboot_time
+
+    user_id = watchdog_cfg.get("user_id") or os.environ.get("HUE_USER_ID")
+    if not user_id:
+        logger.warning("[HUE WATCHDOG] Enabled but no user_id found in config or HUE_USER_ID environment.")
+        return last_reboot_time
+
+    bridge_host = watchdog_cfg.get("bridge_host", "hue")
+    plug_name = watchdog_cfg.get("plug_name", "Heater")
+    off_seconds = watchdog_cfg.get("off_seconds", 5)
+
+    try:
+        url = f"http://{bridge_host}/api/{user_id}/lights"
+        req = urllib.request.Request(url)
+        with urllib.request.urlopen(req, timeout=5) as r:
+            lights = json.loads(r.read())
+
+        plug_id = None
+        for lid, info in lights.items():
+            if info.get("name", "").strip().lower() == plug_name.strip().lower():
+                plug_id = lid
+                break
+
+        if not plug_id:
+            logger.info(
+                f"[HUE WATCHDOG] Plug '{plug_name}' not found on Hue bridge ({bridge_host}). "
+                f"Waiting for plug to be installed and paired."
+            )
+            return last_reboot_time
+
+        logger.warning(
+            f"[HUE WATCHDOG] Communication failure threshold reached. "
+            f"Power-cycling Hue plug '{plug_name}' (ID {plug_id}) for {off_seconds}s..."
+        )
+        state_url = f"http://{bridge_host}/api/{user_id}/lights/{plug_id}/state"
+
+        # Turn OFF
+        req_off = urllib.request.Request(state_url, data=b'{"on": false}', method="PUT")
+        with urllib.request.urlopen(req_off, timeout=5) as r:
+            pass
+
+        time.sleep(off_seconds)
+
+        # Turn ON
+        req_on = urllib.request.Request(state_url, data=b'{"on": true}', method="PUT")
+        with urllib.request.urlopen(req_on, timeout=5) as r:
+            pass
+
+        logger.info(f"[HUE WATCHDOG] Power-cycle complete for '{plug_name}'.")
+        return now
+
+    except Exception as e:
+        logger.warning(f"[HUE WATCHDOG] Failed to cycle Hue plug '{plug_name}': {e}")
+        return last_reboot_time
+
 def main():
     config = load_config()
     dev_id = config["device_id"]
@@ -128,6 +197,11 @@ def main():
     state_file_cache = {}
     cached_dps = {}
 
+    watchdog_cfg = config.get("hue_watchdog", {})
+    watchdog_enabled = watchdog_cfg.get("enabled", False)
+    max_failures_reboot = watchdog_cfg.get("max_failures_before_reboot", 5)
+    last_reboot_time = 0
+
     # Thermostat state machine
     thermostat_active = False
     user_target = None
@@ -151,6 +225,9 @@ def main():
                     f"Failed to read status (attempt {consecutive_failures}), "
                     f"backing off {backoff_time}s to allow socket recovery..."
                 )
+
+                if watchdog_enabled and consecutive_failures >= max_failures_reboot:
+                    last_reboot_time = trigger_hue_watchdog(config, last_reboot_time)
 
                 if consecutive_failures % 10 == 3:
                     new_ip = find_device_ip(dev_id)

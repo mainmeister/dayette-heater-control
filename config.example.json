@@ -9,5 +9,14 @@
   "settle_time_sec": 60,
   "verbose_logging": true,
   "persistent_socket": false,
-  "max_backoff_sec": 120
+  "max_backoff_sec": 120,
+  "hue_watchdog": {
+    "enabled": true,
+    "bridge_host": "hue",
+    "user_id": "YOUR_HUE_USER_ID",
+    "plug_name": "Heater",
+    "max_failures_before_reboot": 5,
+    "off_seconds": 5,
+    "cooldown_seconds": 600
+  }
 }

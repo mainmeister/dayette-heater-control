@@ -168,7 +168,16 @@ Edit `config.json` with your device details:
   "settle_time_sec": 60,
   "verbose_logging": true,
   "persistent_socket": false,
-  "max_backoff_sec": 120
+  "max_backoff_sec": 120,
+  "hue_watchdog": {
+    "enabled": true,
+    "bridge_host": "hue",
+    "user_id": "YOUR_HUE_USER_ID",
+    "plug_name": "Heater",
+    "max_failures_before_reboot": 5,
+    "off_seconds": 5,
+    "cooldown_seconds": 600
+  }
 }
 ```
 
@@ -176,8 +185,14 @@ Edit `config.json` with your device details:
 - `heat_mode`: Heat level to use when thermostat fires: `"low"` (750W, quiet) or `"high"` (1500W, fast).
 - `settle_time_sec`: Time in seconds to wait for temperature adjustment to stabilize before taking over (default: `60`).
 - `verbose_logging`: `true` logs every 15-second heartbeat; `false` logs only state transitions.
-- `persistent_socket`: `true` keeps an open TCP socket with TCP_NODELAY, eliminating thousands of connect/disconnect cycles that exhaust the embedded Tuya lwIP stack.
-- `max_backoff_sec`: Maximum seconds to wait during exponential backoff when a connection drop occurs (allows the microcontroller to reap stale sessions).
+- `persistent_socket`: `false` opens a clean 0.03s connection per poll; prevents internal socket buffer desynchronization.
+- `max_backoff_sec`: Maximum seconds to wait during exponential backoff when a connection drop occurs.
+- `hue_watchdog`: Optional hardware power-cycle watchdog via a Philips Hue Smart Plug:
+  - `enabled`: Automatically power-cycles the smart plug when connection failures exceed the threshold.
+  - `plug_name`: Name of the Hue plug in the Philips Hue app (e.g. `"Heater"`).
+  - `max_failures_before_reboot`: Number of consecutive communication failures before power-cycling (default: `5`).
+  - `off_seconds`: Duration to keep the outlet turned off (default: `5`).
+  - `cooldown_seconds`: Minimum time between automatic reboot attempts (default: `600`).
 
 ### 3. Running as a Systemd Service
 
