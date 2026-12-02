@@ -2,8 +2,8 @@ conky.config = {
     alignment = 'top_right',
     gap_x = 30,
     gap_y = 50,
-    minimum_width = 260,
-    maximum_width = 320,
+    minimum_width = 400,
+    maximum_width = 460,
     own_window = true,
     own_window_type = 'normal',
     own_window_transparent = false,
@@ -14,7 +14,7 @@ conky.config = {
     double_buffer = true,
     update_interval = 2.0,
     use_xft = true,
-    font = 'DejaVu Sans:size=12',
+    font = 'DejaVu Sans:size=18',
     default_color = '#cdd6f4',
     color1 = '#89b4fa',
     color2 = '#fab387',
@@ -24,13 +24,13 @@ conky.config = {
 }
 
 conky.text = [[
-${color1}${font DejaVu Sans:bold:size=12}DAYETTE HEATER${font}${color #45475a}${hr 1}
-${alignc}${font DejaVu Sans:bold:size=32}${color2}${cat /run/user/1000/heater/ambient}°F${font}
+${color1}${font DejaVu Sans:bold:size=18}DAYETTE HEATER${font}${color #45475a}${hr 2}
+${alignc}${font DejaVu Sans:bold:size=48}${color2}${cat /run/user/1000/heater/ambient}°F${font}
 ${color}Target: ${alignr}${color1}${cat /run/user/1000/heater/target}°F
 ${color}State:  ${alignr}${cat /run/user/1000/heater/state}
 ${color}Power:  ${alignr}${cat /run/user/1000/heater/power}
 ${color}Mode:   ${alignr}${cat /run/user/1000/heater/mode}
-${voffset 6}${color1}${font DejaVu Sans:bold:size=12}AI BALANCES${font}${color #45475a}${hr 1}
+${voffset 10}${color1}${font DejaVu Sans:bold:size=18}AI BALANCES${font}${color #45475a}${hr 2}
 ${color}Nous Portal: ${alignr}${color3}${cat /run/user/1000/ai/nous} ${color #a6adc8}(${cat /run/user/1000/ai/nous_renewal})
 ${color}Gemini Pro:  ${alignr}${color3}${cat /run/user/1000/ai/gemini}
 ${color}JetBrains:   ${alignr}${color3}${cat /run/user/1000/ai/jetbrains}
