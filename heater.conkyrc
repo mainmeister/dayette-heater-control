@@ -31,7 +31,7 @@ ${color}State:  ${alignr}${head /run/user/1000/heater/state 1}
 ${color}Power:  ${alignr}${head /run/user/1000/heater/power 1}
 ${color}Mode:   ${alignr}${head /run/user/1000/heater/mode 1}
 ${voffset 6}${color1}${font DejaVu Sans:bold:size=10}AI BALANCES${font}${color #45475a}${hr 1}
-${color}Nous Portal: ${alignr}${color3}${head /run/user/1000/ai/nous 1}
+${color}Nous Portal: ${alignr}${color3}${head /run/user/1000/ai/nous 1} ${color #a6adc8}(${head /run/user/1000/ai/nous_renewal 1})
 ${color}Gemini Pro:  ${alignr}${color3}${head /run/user/1000/ai/gemini 1}
 ${color}JetBrains:   ${alignr}${color3}${head /run/user/1000/ai/jetbrains 1}
 ]]
