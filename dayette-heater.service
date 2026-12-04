@@ -6,9 +6,11 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=%h/wiki/projects/dayette-heater
+Environment=PYTHONUNBUFFERED=1
 ExecStart=%h/wiki/projects/dayette-heater/.venv/bin/python3 %h/wiki/projects/dayette-heater/heater_daemon.py
 Restart=always
 RestartSec=10s
+TimeoutStopSec=10s
 StandardOutput=journal
 StandardError=journal
 

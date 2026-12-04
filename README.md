@@ -24,19 +24,21 @@ This daemon runs locally on your home network (e.g. on a Linux server, Raspberry
 ### How It Works
 
 1. **Natural Interaction:** You turn on the heater and set your desired temperature in Eco mode using either the physical buttons on the heater or the OEM mobile app ("Smart Home Life" by SHLSW).
-2. **Settling Window:** The daemon detects Eco mode and waits 60 seconds from your last adjustment to let your target setpoint stabilize.
+2. **Settling Window:** The daemon detects Eco mode and waits `settle_time_sec` (default 20 seconds) from your last adjustment to let your target setpoint stabilize.
 3. **State Machine Takeover:**
    - **Heating:** If `ambient < target`, the daemon engages heat mode (`low` 750W or `high` 1500W).
    - **Resting:** When `ambient >= target`, the daemon switches the unit to `fan`, allowing the ceramic PTC heating element to rest.
-   - **Precision Re-trigger:** The instant the room drops **1°F** below your target (`ambient <= target - 1°F`), the daemon commands the heating element back on.
-4. **Manual Override:** Turning the heater off or manually selecting High heat automatically disengages the custom thermostat and returns the daemon to idle.
+   - **Precision Re-trigger:** Once the room drops **1°F** below your target (`ambient <= target - 1°F`), the daemon commands the heating element back on.
+   - **Short-Cycling Protection:** Enforces a minimum dwell timer (`min_cycle_sec`, default 90 seconds) between heating and resting transitions so ±1°F sensor jitter does not chatter the mechanical relay.
+4. **Clean Manual Override:** Turning the heater off or manually switching to any other mode (`high`, `low`, or `fan` different from what the daemon commanded) automatically disengages the custom thermostat and returns the daemon to idle without fighting your controls.
 
 ### Key Architectural Features
 
-- **Non-Persistent Sockets:** Tuya microcontrollers only support **one** local TCP connection at a time. The daemon opens, queries, and cleanly closes the socket on each poll, ensuring your mobile app is never locked out.
+- **BK7231N lwIP Protection:** Uses non-persistent sockets with `socketRetryLimit=1`, verified mode commands with a brief PCB-close pause, and automatic `Device` recreation after repeated failures to prevent lwIP socket exhaustion.
+- **Adaptive Polling:** Polls every 15s during `HEATING`/`SETTLING`, 25s during `RESTING`, and 45s when `IDLE` or powered off, cutting microcontroller TCP/crypto churn by 50–75%.
 - **Dynamic DHCP Discovery:** If your router reassigns the heater's local IP address, the daemon detects connection loss and broadcasts a local UDP scan to find the device's new IP automatically.
-- **Zero Command Spam:** Commands are issued strictly on state transitions (heat <-> rest). Periodic polls are 100% read-only queries, eliminating redundant Wi-Fi traffic and beeps.
-- **Runtime IPC & Desktop Integration:** Atomically publishes live state to `/run/user/<uid>/heater/` (RAM-disk `tmpfs`) on every change. Any desktop widget (Conky, Polybar, LXQt, shell script) can query or monitor via `inotify` with zero disk wear and zero network overhead.
+- **Zero Command Spam:** Commands are issued strictly on verified state transitions (heat ↔ rest). Periodic polls are 100% read-only queries, eliminating redundant Wi-Fi traffic and beeps.
+- **Runtime IPC & Desktop Integration:** Atomically publishes live state to `/run/user/<uid>/heater/` (RAM-disk `tmpfs`) strictly on actual state changes (including `status.json` deduplication and `OFFLINE` status during outages), enabling efficient `inotify` consumers and Conky widgets.
 
 ---
 
@@ -48,7 +50,7 @@ The daemon continuously exposes live metrics in the user runtime directory (`tmp
 | :--- | :--- | :--- |
 | `ambient` | `77` | Current room temperature (°F) |
 | `target` | `78` | Active target temperature (°F) |
-| `state` | `HEATING` / `RESTING` / `IDLE` / `SETTLING` | Current state machine phase |
+| `state` | `HEATING` / `RESTING` / `IDLE` / `SETTLING` / `OFFLINE` | Current state machine phase |
 | `power` | `ON` / `OFF` | Device power state |
 | `mode` | `low` / `high` / `fan` / `eco` | Active hardware mode |
 | `status.json` | `{"ambient": 77, ...}` | Full JSON snapshot with epoch timestamp |
@@ -163,12 +165,16 @@ Edit `config.json` with your device details:
   "local_key": "YOUR_16_CHAR_KEY",
   "version": 3.4,
   "poll_interval_sec": 15,
+  "poll_interval_resting_sec": 25,
+  "poll_interval_idle_sec": 45,
   "drop_delta_f": 1,
   "heat_mode": "low",
-  "settle_time_sec": 60,
-  "verbose_logging": true,
+  "settle_time_sec": 20,
+  "min_cycle_sec": 90,
+  "verbose_logging": false,
   "persistent_socket": false,
-  "max_backoff_sec": 120,
+  "socket_timeout_sec": 3,
+  "max_backoff_sec": 45,
   "hue_watchdog": {
     "enabled": true,
     "bridge_host": "hue",
@@ -176,25 +182,38 @@ Edit `config.json` with your device details:
     "plug_name": "Heater",
     "max_failures_before_reboot": 5,
     "off_seconds": 5,
-    "cooldown_seconds": 600
+    "post_reboot_wait_seconds": 20,
+    "cooldown_seconds": 600,
+    "missing_plug_cooldown_seconds": 300
   }
 }
 ```
 
+- `poll_interval_sec` / `poll_interval_resting_sec` / `poll_interval_idle_sec`: Adaptive polling intervals for `HEATING`/`SETTLING` (`15s`), `RESTING` (`25s`), and `IDLE`/standby (`45s`).
 - `drop_delta_f`: Degrees Fahrenheit below setpoint that triggers heating (default: `1`).
 - `heat_mode`: Heat level to use when thermostat fires: `"low"` (750W, quiet) or `"high"` (1500W, fast).
-- `settle_time_sec`: Time in seconds to wait for temperature adjustment to stabilize before taking over (default: `60`).
-- `verbose_logging`: `true` logs every 15-second heartbeat; `false` logs only state transitions.
-- `persistent_socket`: `false` opens a clean 0.03s connection per poll; prevents internal socket buffer desynchronization.
-- `max_backoff_sec`: Maximum seconds to wait during exponential backoff when a connection drop occurs.
+- `settle_time_sec`: Time in seconds to wait for temperature adjustment to stabilize before taking over (default: `20`).
+- `min_cycle_sec`: Minimum dwell time in seconds between `HEATING` and `RESTING` transitions to prevent relay short-cycling from sensor jitter (default: `90`).
+- `verbose_logging`: `true` logs every heartbeat; `false` logs only state transitions.
+- `persistent_socket`: `false` opens a clean connection per poll; prevents internal socket buffer desynchronization.
+- `socket_timeout_sec`: Per-query socket timeout in seconds with `socketRetryLimit=1` (default: `3`).
+- `max_backoff_sec`: Maximum seconds to wait during exponential backoff when a connection drop occurs (default: `45`).
 - `hue_watchdog`: Optional hardware power-cycle watchdog via a Philips Hue Smart Plug:
   - `enabled`: Automatically power-cycles the smart plug when connection failures exceed the threshold.
   - `plug_name`: Name of the Hue plug in the Philips Hue app (e.g. `"Heater"`).
   - `max_failures_before_reboot`: Number of consecutive communication failures before power-cycling (default: `5`).
   - `off_seconds`: Duration to keep the outlet turned off (default: `5`).
+  - `post_reboot_wait_seconds`: Seconds to wait for the heater to boot and rejoin Wi-Fi after a power cycle (default: `20`).
   - `cooldown_seconds`: Minimum time between automatic reboot attempts (default: `600`).
+  - `missing_plug_cooldown_seconds`: Cooldown between Hue Bridge queries while waiting for the plug to be paired (default: `300`).
 
-### 3. Running as a Systemd Service
+### 3. Running Tests
+
+```bash
+.venv/bin/python3 -m unittest test_heater_daemon.py -v
+```
+
+### 4. Running as a Systemd Service
 
 To run automatically in the background on Linux:
 
@@ -218,7 +237,7 @@ To run automatically in the background on Linux:
    journalctl --user -u dayette-heater.service -f
    ```
 
-### 4. Desktop UI & Conky Widget
+### 5. Desktop UI & Conky Widget
 
 As soon as the service starts, it creates `/run/user/<uid>/heater/` in RAM and populates the runtime files on the very first status poll.
 

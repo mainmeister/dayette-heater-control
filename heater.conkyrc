@@ -1,5 +1,5 @@
 conky.config = {
-    alignment = 'top_right',
+    alignment = 'bottom_right',
     gap_x = 30,
     gap_y = 50,
     minimum_width = 400,

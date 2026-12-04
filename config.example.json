@@ -4,12 +4,16 @@
   "local_key": "YOUR_16_CHAR_LOCAL_KEY",
   "version": 3.4,
   "poll_interval_sec": 15,
+  "poll_interval_resting_sec": 25,
+  "poll_interval_idle_sec": 45,
   "drop_delta_f": 1,
   "heat_mode": "low",
-  "settle_time_sec": 60,
-  "verbose_logging": true,
+  "settle_time_sec": 20,
+  "min_cycle_sec": 90,
+  "verbose_logging": false,
   "persistent_socket": false,
-  "max_backoff_sec": 120,
+  "socket_timeout_sec": 3,
+  "max_backoff_sec": 45,
   "hue_watchdog": {
     "enabled": true,
     "bridge_host": "hue",
@@ -17,6 +21,8 @@
     "plug_name": "Heater",
     "max_failures_before_reboot": 5,
     "off_seconds": 5,
-    "cooldown_seconds": 600
+    "post_reboot_wait_seconds": 20,
+    "cooldown_seconds": 600,
+    "missing_plug_cooldown_seconds": 300
   }
 }
